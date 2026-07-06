@@ -1,0 +1,676 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============= ENUMS =============
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  SALES_MANAGER
+  SALES_REP
+  PRODUCTION_MANAGER
+  FACTORY_STAFF
+  SHIPPING_STAFF
+  CUSTOMER_SUPPORT
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  NEGOTIATION
+  SAMPLE_SENT
+  QUOTATION_SENT
+  WON
+  LOST
+}
+
+enum LeadPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum BusinessType {
+  GYM
+  BOXING_CLUB
+  MMA_CLUB
+  RETAILER
+  DISTRIBUTOR
+  WHOLESALE_BUYER
+  INDIVIDUAL
+  OTHER
+}
+
+enum LeadSource {
+  WEBSITE
+  INSTAGRAM
+  FACEBOOK
+  WHATSAPP
+  EMAIL
+  REFERRAL
+  TRADE_SHOW
+  COLD_CALL
+  GOOGLE_ADS
+  OTHER
+}
+
+enum OrderStatus {
+  NEW
+  APPROVED
+  PRODUCTION
+  QUALITY_CHECK
+  PACKED
+  SHIPPED
+  DELIVERED
+  COMPLETED
+  CANCELLED
+}
+
+enum ProductionStatus {
+  PENDING
+  MATERIALS_READY
+  IN_PROGRESS
+  QUALITY_CHECK
+  COMPLETED
+  DELAYED
+}
+
+enum ShippingMethod {
+  AIR
+  SEA
+  COURIER
+  CONTAINER
+}
+
+enum ShippingStatus {
+  PENDING
+  IN_TRANSIT
+  CUSTOMS
+  DELIVERED
+  RETURNED
+}
+
+enum NotificationType {
+  NEW_LEAD
+  NEW_ORDER
+  PAYMENT_RECEIVED
+  SHIPMENT_UPDATE
+  FOLLOW_UP
+  PRODUCTION_UPDATE
+  SYSTEM
+}
+
+enum ActivityType {
+  CREATED
+  UPDATED
+  DELETED
+  STATUS_CHANGED
+  NOTE_ADDED
+  EMAIL_SENT
+  CALL_MADE
+  MEETING_SCHEDULED
+  FOLLOW_UP_SET
+  QUOTATION_SENT
+  ORDER_PLACED
+  PAYMENT_RECEIVED
+  SHIPMENT_CREATED
+}
+
+// ============= USER & AUTH =============
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String
+  firstName     String
+  lastName      String
+  avatar        String?
+  role          UserRole  @default(SALES_REP)
+  isActive      Boolean   @default(true)
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  leads         Lead[]
+  customers     Customer[]
+  orders        Order[]
+  quotations    Quotation[]
+  activities    Activity[]
+  notifications Notification[]
+
+  // Audit
+  createdById   String?
+  createdBy     User?     @relation("UserCreatedBy", fields: [createdById], references: [id])
+  createdUsers  User[]    @relation("UserCreatedBy")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("refresh_tokens")
+}
+
+// ============= LEADS =============
+
+model Lead {
+  id                String       @id @default(cuid())
+  companyName       String
+  contactPerson     String
+  country           String
+  city              String?
+  email             String
+  phone             String?
+  whatsapp          String?
+  website           String?
+  instagram         String?
+  facebook          String?
+  businessType      BusinessType @default(OTHER)
+  leadSource        LeadSource   @default(OTHER)
+  interestedProducts String[]
+  notes             String?
+  priority          LeadPriority @default(MEDIUM)
+  status            LeadStatus   @default(NEW)
+  nextFollowUpDate  DateTime?
+
+  // Relations
+  tags              Tag[]
+  attachments       Attachment[]
+  internalNotes     InternalNote[]
+  activities        Activity[]
+
+  // Assignment
+  assignedToId      String?
+  assignedTo        User?        @relation(fields: [assignedToId], references: [id])
+
+  // Conversion
+  convertedToCustomerId String?
+  convertedToCustomer   Customer? @relation(fields: [convertedToCustomerId], references: [id])
+
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@map("leads")
+}
+
+// ============= CUSTOMERS =============
+
+model Customer {
+  id              String    @id @default(cuid())
+  companyName     String
+  contactPerson   String
+  email           String
+  phone           String?
+  whatsapp        String?
+  website         String?
+  instagram       String?
+  facebook        String?
+  businessType    BusinessType @default(OTHER)
+
+  // Addresses
+  billingAddress  Json?
+  shippingAddress Json?
+
+  // Tax
+  taxId           String?
+  taxRate         Decimal?  @db.Decimal(5, 2)
+
+  // Relations
+  leads           Lead[]
+  orders          Order[]
+  quotations      Quotation[]
+  payments        Payment[]
+  documents       Document[]
+  communications  Communication[]
+
+  // Assignment
+  assignedToId    String?
+  assignedTo      User?     @relation(fields: [assignedToId], references: [id])
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@map("customers")
+}
+
+// ============= PRODUCTS =============
+
+model Product {
+  id                String   @id @default(cuid())
+  name              String
+  sku               String   @unique
+  description       String?
+  category          String
+  images            String[]
+  moq               Int      @default(1)
+  material          String?
+  sizes             String[]
+  colors            String[]
+  customizationOptions Json?
+  basePrice         Decimal  @db.Decimal(10, 2)
+  productionTime    Int      @default(7) // days
+  isActive          Boolean  @default(true)
+
+  // Relations
+  quotationItems    QuotationItem[]
+  orderItems        OrderItem[]
+  productionItems   ProductionItem[]
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("products")
+}
+
+// ============= QUOTATIONS =============
+
+model Quotation {
+  id              String   @id @default(cuid())
+  quotationNumber String   @unique
+  customerId      String
+  customer        Customer @relation(fields: [customerId], references: [id])
+
+  // Pricing
+  subtotal        Decimal  @db.Decimal(12, 2)
+  taxAmount       Decimal  @db.Decimal(12, 2)
+  shippingCost    Decimal? @db.Decimal(12, 2)
+  discount        Decimal? @db.Decimal(12, 2)
+  total           Decimal  @db.Decimal(12, 2)
+  currency        String   @default("USD")
+
+  // Details
+  items           QuotationItem[]
+  notes           String?
+  terms           String?
+  validUntil      DateTime
+  status          String   @default("DRAFT") // DRAFT, SENT, ACCEPTED, REJECTED, EXPIRED
+
+  // Relations
+  createdById     String
+  createdBy       User     @relation(fields: [createdById], references: [id])
+
+  // PDF
+  pdfUrl          String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("quotations")
+}
+
+model QuotationItem {
+  id           String    @id @default(cuid())
+  quotationId  String
+  quotation    Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product   @relation(fields: [productId], references: [id])
+
+  quantity     Int
+  unitPrice    Decimal   @db.Decimal(10, 2)
+  totalPrice   Decimal   @db.Decimal(12, 2)
+
+  // Customization
+  size         String?
+  color        String?
+  customization Json?
+  notes        String?
+
+  @@map("quotation_items")
+}
+
+// ============= ORDERS =============
+
+model Order {
+  id              String      @id @default(cuid())
+  orderNumber     String      @unique
+  customerId      String
+  customer        Customer    @relation(fields: [customerId], references: [id])
+
+  // Pricing
+  subtotal        Decimal     @db.Decimal(12, 2)
+  taxAmount       Decimal     @db.Decimal(12, 2)
+  shippingCost    Decimal?    @db.Decimal(12, 2)
+  discount        Decimal?    @db.Decimal(12, 2)
+  total           Decimal     @db.Decimal(12, 2)
+  currency        String      @default("USD")
+
+  // Status
+  status          OrderStatus @default(NEW)
+
+  // Items
+  items           OrderItem[]
+
+  // Production
+  production      Production?
+
+  // Shipping
+  shipment        Shipment?
+
+  // Relations
+  createdById     String
+  createdBy       User        @relation(fields: [createdById], references: [id])
+
+  // PDF
+  invoiceUrl      String?
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id           String   @id @default(cuid())
+  orderId      String
+  order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id])
+
+  quantity     Int
+  unitPrice    Decimal  @db.Decimal(10, 2)
+  totalPrice   Decimal  @db.Decimal(12, 2)
+
+  size         String?
+  color        String?
+  customization Json?
+
+  @@map("order_items")
+}
+
+// ============= PRODUCTION =============
+
+model Production {
+  id              String           @id @default(cuid())
+  orderId         String           @unique
+  order           Order            @relation(fields: [orderId], references: [id])
+
+  status          ProductionStatus @default(PENDING)
+  completionPercentage Int         @default(0)
+  estimatedCompletionDate DateTime?
+  actualCompletionDate    DateTime?
+
+  // Materials
+  materials       Json?
+
+  // Workers
+  assignedWorkers String[]
+
+  // Items
+  items           ProductionItem[]
+
+  // Quality
+  qualityNotes    String?
+  qualityPassed   Boolean?
+
+  // Delays
+  delayReason     String?
+  delayDays       Int?
+
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@map("productions")
+}
+
+model ProductionItem {
+  id            String     @id @default(cuid())
+  productionId  String
+  production    Production @relation(fields: [productionId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product    @relation(fields: [productId], references: [id])
+
+  quantity      Int
+  completed     Int        @default(0)
+
+  @@map("production_items")
+}
+
+// ============= SHIPPING =============
+
+model Shipment {
+  id              String         @id @default(cuid())
+  orderId         String         @unique
+  order           Order          @relation(fields: [orderId], references: [id])
+
+  method          ShippingMethod
+  carrier         String?
+  trackingNumber  String?
+
+  // Dimensions & Weight
+  weight          Decimal?       @db.Decimal(8, 2)
+  dimensions      Json?
+
+  // Addresses
+  originAddress   Json?
+  destinationAddress Json?
+
+  // Status
+  status          ShippingStatus @default(PENDING)
+
+  // Documents
+  documents       String[]
+
+  // Dates
+  shippedAt       DateTime?
+  estimatedDelivery DateTime?
+  deliveredAt     DateTime?
+
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@map("shipments")
+}
+
+// ============= PAYMENTS =============
+
+model Payment {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id])
+
+  amount      Decimal  @db.Decimal(12, 2)
+  currency    String   @default("USD")
+  method      String   // Bank Transfer, PayPal, Credit Card, etc.
+  reference   String?
+  status      String   @default("PENDING") // PENDING, COMPLETED, FAILED, REFUNDED
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("payments")
+}
+
+// ============= COMMUNICATIONS =============
+
+model Communication {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id])
+
+  type        String   // EMAIL, WHATSAPP, CALL, MEETING
+  direction   String   // INBOUND, OUTBOUND
+  subject     String?
+  content     String
+
+  // Meta
+  metadata    Json?
+
+  createdAt   DateTime @default(now())
+
+  @@map("communications")
+}
+
+// ============= CALENDAR EVENTS =============
+
+model CalendarEvent {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  type        String   // MEETING, CALL, FOLLOW_UP, PRODUCTION_DEADLINE, SHIPMENT_DATE
+  startDate   DateTime
+  endDate     DateTime?
+
+  // Relations
+  leadId      String?
+  customerId  String?
+  orderId     String?
+
+  // Reminder
+  reminderAt  DateTime?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("calendar_events")
+}
+
+// ============= NOTIFICATIONS =============
+
+model Notification {
+  id          String           @id @default(cuid())
+  userId      String
+  user        User             @relation(fields: [userId], references: [id])
+
+  type        NotificationType
+  title       String
+  message     String
+
+  // Link to entity
+  entityType  String?
+  entityId    String?
+
+  isRead      Boolean          @default(false)
+
+  createdAt   DateTime         @default(now())
+
+  @@map("notifications")
+}
+
+// ============= ACTIVITIES (AUDIT LOG) =============
+
+model Activity {
+  id          String       @id @default(cuid())
+  type        ActivityType
+  description String
+
+  // Actor
+  userId      String?
+  user        User?        @relation(fields: [userId], references: [id])
+
+  // Entity
+  entityType  String
+  entityId    String
+
+  // Changes
+  oldValue    Json?
+  newValue    Json?
+
+  createdAt   DateTime     @default(now())
+
+  @@map("activities")
+}
+
+// ============= SUPPORTING MODELS =============
+
+model Tag {
+  id     String @id @default(cuid())
+  name   String
+  color  String @default("#EF4444")
+
+  leads  Lead[]
+
+  @@map("tags")
+}
+
+model Attachment {
+  id       String @id @default(cuid())
+  filename String
+  url      String
+  mimeType String
+  size     Int
+
+  leadId   String?
+  lead     Lead?  @relation(fields: [leadId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@map("attachments")
+}
+
+model InternalNote {
+  id       String @id @default(cuid())
+  content  String
+
+  leadId   String?
+  lead     Lead?  @relation(fields: [leadId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@map("internal_notes")
+}
+
+model Document {
+  id         String   @id @default(cuid())
+  filename   String
+  url        String
+  mimeType   String
+  size       Int
+  category   String   // INVOICE, CONTRACT, CERTIFICATE, OTHER
+
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+
+  createdAt  DateTime @default(now())
+
+  @@map("documents")
+}
+
+model EmailTemplate {
+  id       String @id @default(cuid())
+  name     String @unique
+  subject  String
+  body     String
+  type     String // QUOTATION, INVOICE, FOLLOW_UP, WELCOME, OTHER
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("email_templates")
+}
+
+model WhatsAppTemplate {
+  id       String @id @default(cuid())
+  name     String @unique
+  content  String
+  category String // GREETING, FOLLOW_UP, QUOTATION, ORDER, OTHER
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("whatsapp_templates")
+}
+
+model Settings {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       Json
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("settings")
+}
